@@ -1,0 +1,116 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FedTrust: federated learning across five hospitals</title>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Source+Serif+4:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef2f4;--card:#fff;--ink:#17252f;--mute:#5d6e79;--line:#d5dde2;--teal:#0b7a85;--coral:#c2410c;--blue:#2f5fa8;--amber:#b7791f}
+@media (prefers-color-scheme:dark){:root{--bg:#10191f;--card:#18242c;--ink:#e6edf1;--mute:#93a5b0;--line:#2b3b45;--teal:#3fb6c2;--coral:#f08a5d;--blue:#7ea6e8;--amber:#e0b04f}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Source Sans 3",system-ui,sans-serif}
+h1,h2{font-family:"Source Serif 4",Georgia,serif;margin:0}h1{font-size:1.9rem}h2{font-size:1.15rem;margin-bottom:.6rem}
+header{padding:1.4rem 1.5rem .6rem;max-width:1280px;margin:auto}header p{color:var(--mute);margin:.3rem 0 0;max-width:70ch}
+.wrap{display:grid;grid-template-columns:300px 1fr;gap:1.2rem;max-width:1280px;margin:auto;padding:1rem 1.5rem 3rem}
+@media(max-width:860px){.wrap{grid-template-columns:1fr}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:1rem 1.1rem;margin-bottom:1rem}
+aside .panel{position:sticky;top:.8rem}
+label{display:block;font-weight:600;font-size:.92rem;margin-top:.8rem}label span{float:right;color:var(--teal);font-variant-numeric:tabular-nums}
+small{color:var(--mute);display:block;font-weight:400}input[type=range]{width:100%;accent-color:var(--teal)}
+.chk{display:flex;gap:.5rem;align-items:center;font-weight:400;margin-top:.3rem}
+button,select{font:inherit;border-radius:4px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:.45rem .8rem;cursor:pointer}
+button.go{background:var(--teal);color:#fff;border-color:var(--teal);width:100%;margin-top:1rem;font-weight:700;padding:.6rem}button:disabled{opacity:.55;cursor:wait}
+:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+table{width:100%;border-collapse:collapse;font-size:.93rem;font-variant-numeric:tabular-nums}th,td{padding:.45rem .5rem;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}th{color:var(--mute);font-weight:600}
+.scroll{overflow-x:auto}.bar{display:inline-block;height:8px;border-radius:2px;background:var(--teal);vertical-align:middle}
+svg text{fill:var(--mute);font:12px "Source Sans 3",sans-serif}.legend span{margin-right:1rem;font-size:.9rem}.legend i{display:inline-block;width:12px;height:3px;margin-right:.35rem;vertical-align:middle}
+#status{height:6px;background:var(--line);border-radius:3px;margin-top:.8rem;overflow:hidden}#status div{height:100%;width:0;background:var(--teal);transition:width .3s}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:.7rem;max-height:240px;overflow:auto;font:12px/1.45 ui-monospace,Menlo,monospace;margin:0}
+.empty{color:var(--mute);padding:1.5rem 0}.two{display:grid;grid-template-columns:1fr 1fr;gap:1rem}@media(max-width:1000px){.two{grid-template-columns:1fr}}
+.row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin-bottom:.6rem}.note{color:var(--mute);font-size:.88rem;margin:.5rem 0 0}.err{color:var(--coral);font-weight:600}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<header><h1>FedTrust</h1><p>Five hospitals train one breast-cancer classifier without sharing patient records. Change how uneven their data is, add privacy noise or compression, and see what each choice costs in accuracy, bandwidth and explanation agreement.</p></header>
+<div class="wrap"><aside><form class="panel" id="f" onsubmit="return false">
+<h2>Experiment</h2><div class="row" id="presets"></div>
+<label>Methods to compare</label>
+<label class="chk"><input type="checkbox" name="algos" value="fedavg" checked>FedAvg</label>
+<label class="chk"><input type="checkbox" name="algos" value="fedprox" checked>FedProx</label>
+<label class="chk"><input type="checkbox" name="algos" value="adaptive" checked>Adaptive (proposed)</label>
+<label class="chk"><input type="checkbox" name="algos" value="scaffold">SCAFFOLD</label>
+<label class="chk"><input type="checkbox" name="algos" value="fedadam">FedAdam (server optimiser)</label>
+<label>Training rounds <span id="v_rounds"></span></label><input type="range" id="rounds" min="5" max="60" value="30">
+<label>Data skew between hospitals <span id="v_alpha"></span><small>Lower means more uneven labels and sizes</small></label><input type="range" id="alpha" min="0.05" max="3" step="0.05" value="0.3">
+<label>Privacy noise (σ) <span id="v_sigma"></span><small>0 turns differential privacy off</small></label><input type="range" id="sigma" min="0" max="3" step="0.1" value="0">
+<label>Update clip norm <span id="v_clip"></span></label><input type="range" id="clip" min="0.1" max="5" step="0.1" value="1">
+<label for="scenario">Data scenario</label><select id="scenario" style="width:100%"><option value="label">Label skew</option><option value="iid">IID</option><option value="quantity">Quantity skew</option><option value="feature">Feature skew</option><option value="concept">Concept shift</option></select>
+<label for="agg">Aggregation rule<small>Median and trimmed mean resist bad updates</small></label><select id="agg" style="width:100%"><option value="mean">Weighted mean</option><option value="median">Coordinate median</option><option value="trimmed">Trimmed mean</option></select>
+<label for="n_bad">Malicious hospitals<small>Send reversed, amplified updates</small></label><select id="n_bad"><option>0</option><option>1</option><option>2</option></select>
+<label>Unreliable hospitals <span id="v_flaky"></span><small>Chance a chosen hospital fails to respond</small></label><input type="range" id="flaky" min="0" max="0.6" step="0.1" value="0">
+<label for="sel">Hospital selection</label><select id="sel" style="width:100%"><option value="random">Random</option><option value="utility">By recent loss</option></select>
+<label class="chk"><input type="checkbox" id="secure">Secure aggregation (simulated masks)</label>
+<label>Share of weights sent <span id="v_topk"></span><small>Top-k compression of each update</small></label><input type="range" id="topk" min="0.05" max="1" step="0.05" value="1">
+<label>Hospitals joining each round <span id="v_frac"></span><small>Lower simulates dropouts</small></label><input type="range" id="frac" min="0.4" max="1" step="0.2" value="1">
+<label>Proximal strength (μ) <span id="v_mu"></span></label><input type="range" id="mu" min="0" max="0.5" step="0.01" value="0.05">
+<button class="go" id="run">Run experiment</button><div id="status"><div></div></div><p class="note" id="msg"></p></form></aside>
+<main>
+<section class="panel"><h2>Method comparison</h2><div id="cmp" class="empty">Run an experiment to compare methods.</div><p class="note">Attack AUC is a membership-inference test. 0.50 means an attacker cannot tell training records from new ones; higher means the model leaks.</p></section>
+<section class="panel"><h2>Security, reliability and fairness</h2><div id="sec" class="empty">Appears after a run.</div><p class="note">Detection flags updates that point against the median update or are over 3 times the median size. Secure aggregation is simulated: masks cancel in the sum, so the server never needs an individual update. It cannot be combined with median or trimmed mean, which need individual updates.</p></section>
+<section class="panel"><h2>Data heterogeneity</h2><div id="het" class="empty">Appears after a run.</div></section>
+<section class="panel"><h2>Accuracy per round</h2><div class="legend" id="leg"></div><svg id="chart" viewBox="0 0 700 260" width="100%" role="img" aria-label="Accuracy per round for each method"></svg></section>
+<div class="row"><label style="margin:0">Inspect method</label><select id="pick"></select><a href="/api/export"><button type="button">Download results</button></a><a href="/api/report.md"><button type="button">Download report</button></a><a href="/api/logs.jsonl"><button type="button">Download run log</button></a></div>
+<div class="two"><section class="panel"><h2>Hospital audit</h2><div id="audit" class="empty">Per-hospital results appear here.</div><p class="note">A strong global score can hide a weak hospital. Watch the lowest row.</p></section>
+<section class="panel"><h2>Explanation agreement</h2><div id="xai" class="empty">Feature importance appears here.</div></section></div>
+<section class="panel"><h2>Patient explainer</h2><div class="row"><label style="margin:0" for="pi">Test patient</label><input id="pi" type="number" min="0" value="0" style="width:5rem;font:inherit;padding:.4rem"><button type="button" id="pgo">Explain</button><button type="button" id="prand">Random patient</button><button type="button" id="pcf">What would flip it?</button></div><div id="pt" class="empty">Pick a patient to see the prediction and the features behind it, using the method chosen above.</div></section>
+<section class="panel"><h2>Experiment history</h2><div id="hist" class="empty">Finished runs are listed here.</div></section>
+<section class="panel"><h2>Run log</h2><pre id="log">No events yet.</pre></section></main></div>
+<script>
+const $=id=>document.getElementById(id),C={fedavg:"#c2410c",fedprox:"#2f5fa8",adaptive:"#0b7a85",scaffold:"#7c3aed",fedadam:"#b7791f"},N={fedavg:"FedAvg",fedprox:"FedProx",adaptive:"Adaptive",scaffold:"SCAFFOLD",fedadam:"FedAdam"};
+let R=null,timer=null;
+["rounds","alpha","sigma","clip","topk","mu","frac","flaky"].forEach(k=>{const u=()=>$("v_"+k).textContent=(k==="topk"||k==="frac")?Math.round($(k).value*100)+"%":$(k).value;$(k).oninput=u;u()});
+$("run").onclick=async()=>{const b={algos:[...document.querySelectorAll("[name=algos]:checked")].map(x=>x.value)};
+ ["rounds","alpha","sigma","clip","topk","mu","frac","flaky"].forEach(k=>b[k]=+$(k).value);b.scenario=$("scenario").value;b.agg=$("agg").value;b.n_bad=+$("n_bad").value;b.select=$("sel").value;b.secure=$("secure").checked;
+ if(!b.algos.length){$("msg").innerHTML='<span class="err">Pick at least one method.</span>';return}
+ $("run").disabled=true;$("msg").textContent="Training…";
+ const r=await fetch("/api/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});
+ if(!r.ok){$("msg").innerHTML='<span class="err">'+(await r.json()).error+'</span>';$("run").disabled=false;return}
+ timer=setInterval(poll,700)};
+async function poll(){const s=await (await fetch("/api/status")).json();
+ $("status").firstChild.style.width=(s.progress*100)+"%";$("log").textContent=s.logs.join("\n")||"No events yet.";$("log").scrollTop=1e9;
+ if(s.results){R=s;draw()}
+ if(!s.running){clearInterval(timer);$("run").disabled=false;hist();$("msg").innerHTML=s.error?'<span class="err">'+s.error+'</span>':"Done. Central training reference: "+(s.baseline*100).toFixed(1)+"% accuracy."}}
+const pct=x=>(x*100).toFixed(1)+"%";
+function draw(){const k=Object.keys(R.results);
+const fx=(v,p=2)=>v==null?"n/a":v.toFixed(p),H=R.hetero||{};
+ $("sec").className="scroll";$("sec").innerHTML="<table><tr><th>Method</th><th>Hospital gap</th><th>Calibration error</th><th>Personalisation gain</th><th>Poison detection</th><th>False alarms</th><th>Secure-agg error</th><th>Explanation stability</th></tr>"+k.map(a=>{const x=R.results[a],ac=x.audit.map(t=>t.acc);return `<tr><td>${N[a]}</td><td>${pct(Math.max(...ac)-Math.min(...ac))}</td><td>${x.ece.toFixed(3)}</td><td>${(x.pers_gain>=0?"+":"")+(x.pers_gain*100).toFixed(1)} pts</td><td>${x.det_recall==null?"n/a":pct(x.det_recall)}</td><td>${pct(x.det_fpr)}</td><td>${x.sec_err==null?"off":x.sec_err.toExponential(1)}</td><td>${fx(x.xstab)}</td></tr>`}).join("")+"</table>";
+ $("het").className="";$("het").innerHTML=`<p>Label divergence ${fx(H.label_divergence,3)}, size inequality (Gini) ${fx(H.size_gini,3)}, feature shift ${fx(H.feature_shift,3)}. Higher means the hospitals look less alike.</p><table><tr><th>Hospital</th><th>Patients</th><th>Malignant share</th><th>Role</th></tr>`+R.partition.map((c,i)=>`<tr><td>${c.name}</td><td>${c.n} <span class="bar" style="width:${c.n/2}px"></span></td><td>${pct(1-c.pos)}</td><td>${i>=R.partition.length-R.cfg.n_bad?"malicious":"honest"}</td></tr>`).join("")+"</table>";
+ $("cmp").className="scroll";$("cmp").innerHTML="<table><tr><th>Method</th><th>Accuracy</th><th>Weakest hospital</th><th>Data sent</th><th>Compute</th><th>Time</th><th>Privacy ε</th><th>Explanation agreement</th><th>Attack AUC</th></tr>"+
+ k.map(a=>{const x=R.results[a];return `<tr><td>${N[a]}</td><td>${pct(x.final.acc)}</td><td>${pct(x.final.worst)}</td><td>${x.comm_mb.toFixed(2)} MB</td><td>${x.gflops.toFixed(2)} GFLOP</td><td>${x.seconds.toFixed(1)} s</td><td>${x.eps==null?"off":x.eps>=1e4?">10,000":x.eps}</td><td>${x.consistency_mean.toFixed(2)}</td><td>${x.mia_auc.toFixed(2)}</td></tr>`}).join("")+"</table>";
+ const cur=$("pick").value;$("pick").innerHTML=k.map(a=>`<option value="${a}">${N[a]}</option>`).join("");if(k.includes(cur))$("pick").value=cur;
+ $("leg").innerHTML=k.map(a=>`<span><i style="background:${C[a]}"></i>${N[a]}</span>`).join("");
+ let lo=1,hi=0,T=0;k.forEach(a=>R.results[a].history.forEach(h=>{lo=Math.min(lo,h.acc);hi=Math.max(hi,h.acc);T=Math.max(T,h.round)}));lo=Math.floor(Math.max(0,lo-.03)*20)/20;hi=1;
+ const X=r=>50+(r-1)/Math.max(T-1,1)*630,Y=v=>230-(v-lo)/(hi-lo)*210;let g="";
+ for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4;g+=`<line x1="50" x2="680" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="44" y="${Y(v)+4}" text-anchor="end">${Math.round(v*100)}%</text>`}
+ g+=`<text x="365" y="255" text-anchor="middle">Round</text>`;
+ k.forEach(a=>{g+=`<polyline fill="none" stroke="${C[a]}" stroke-width="2.4" points="${R.results[a].history.map(h=>X(h.round)+","+Y(h.acc)).join(" ")}"/>`});
+ $("chart").innerHTML=g;detail()}
+function detail(){const a=$("pick").value,x=R.results[a];if(!x)return;
+ $("audit").className="scroll";$("audit").innerHTML="<table><tr><th>Hospital</th><th>Patients</th><th>Malignant share</th><th>Accuracy</th><th>F1</th></tr>"+
+ x.audit.map(c=>`<tr><td>${c.name}</td><td>${c.n}</td><td>${pct(1-c.pos)}</td><td>${pct(c.acc)} <span class="bar" style="width:${c.acc*50}px"></span></td><td>${c.f1.toFixed(2)}</td></tr>`).join("")+"</table>";
+ const idx=x.pooled.map((v,i)=>i).sort((p,q)=>x.pooled[q]-x.pooled[p]).slice(0,8),m=Math.max(...idx.map(i=>x.pooled[i]),1e-9);
+ $("xai").className="";$("xai").innerHTML="<table><tr><th>Top features (all hospitals)</th><th>Importance</th></tr>"+idx.map(i=>`<tr><td>${x.features[i]}</td><td><span class="bar" style="width:${x.pooled[i]/m*120}px"></span></td></tr>`).join("")+"</table>"+
+ "<table style='margin-top:.8rem'><tr><th>Hospital</th><th>Agrees with overall ranking</th></tr>"+x.consistency.map((c,i)=>`<tr><td>${x.audit[i].name}</td><td>${c.toFixed(2)}</td></tr>`).join("")+"</table><p class='note'>Agreement is Spearman rank correlation between a hospital's own feature ranking and the overall ranking. Top-5 overlap: "+pct(x.top5_overlap)+".</p>"}
+$("pick").onchange=detail;
+const P0={"Under attack":{n_bad:1,agg:"median",rounds:30,sigma:0,topk:1,frac:1,flaky:0},"Hospital digital twin":{scenario:"feature",flaky:.2,frac:.8,sel:"utility",rounds:40,n_bad:0,agg:"mean"}};
+const P={"Balanced":{rounds:30,alpha:.3,sigma:0,clip:1,topk:1,mu:.05,frac:1},"Strong privacy":{rounds:40,alpha:.3,sigma:1.5,clip:1,topk:1,mu:.05,frac:1},"Low bandwidth":{rounds:30,alpha:.3,sigma:0,clip:1,topk:.1,mu:.05,frac:.6},"Hostile data":{rounds:40,alpha:.08,sigma:0,clip:1,topk:1,mu:.1,frac:1}};
+Object.assign(P,P0);Object.keys(P).forEach(n=>{const b=document.createElement("button");b.type="button";b.textContent=n;b.onclick=()=>{Object.entries(P[n]).forEach(([k,v])=>{$(k).value=v;$(k).oninput&&$(k).oninput()})};$("presets").appendChild(b)});
+async function pat(rand){const a=$("pick").value;if(!R||!a){$("pt").innerHTML='<span class="err">Run an experiment first.</span>';return}
+ const i=rand?Math.floor(Math.random()*143):(+$("pi").value||0);const r=await fetch(`/api/patient?algo=${a}&i=${i}`),x=await r.json();
+ if(x.error){$("pt").innerHTML='<span class="err">'+x.error+'</span>';return}
+ $("pi").value=x.index;$("pi").max=x.total-1;const ben=x.p_benign>=.5,conf=ben?x.p_benign:1-x.p_benign,m=Math.max(...x.top.map(t=>Math.abs(t.effect)),1e-9);
+ $("pt").className="";$("pt").innerHTML=`<p><b>${N[a]} predicts ${ben?"benign":"malignant"}</b> with ${pct(conf)} confidence. Recorded diagnosis: ${x.true}${(x.true==="benign")===ben?"":" (the model is wrong here)"}.${x.uncertain?" The model is close to undecided on this patient.":""}</p><table><tr><th>Feature</th><th>Value (scaled)</th><th>Effect on the prediction</th></tr>`+
+ x.top.map(t=>`<tr><td>${t.feature}</td><td>${t.value.toFixed(2)}</td><td>${t.effect>=0?"toward benign":"toward malignant"} <span class="bar" style="width:${Math.abs(t.effect)/m*90}px;background:${t.effect>=0?"var(--teal)":"var(--coral)"}"></span></td></tr>`).join("")+"</table>"}
+$("pcf").onclick=async()=>{const a=$("pick").value;if(!R||!a)return;const x=await (await fetch(`/api/counterfactual?algo=${a}&i=${+$("pi").value||0}`)).json();
+ if(x.error){$("pt").innerHTML='<span class="err">'+x.error+'</span>';return}
+ $("pt").innerHTML+=`<p><b>${x.flipped?"Smallest changes that flip the prediction:":"No flip found within the search limit. Largest changes tried:"}</b></p><table><tr><th>Feature</th><th>From</th><th>To</th></tr>`+x.changes.map(c=>`<tr><td>${c.feature}</td><td>${c.frm.toFixed(2)}</td><td>${c.to.toFixed(2)}</td></tr>`).join("")+"</table>"};
+async function hist(){const h=await (await fetch("/api/history")).json();if(!h.length)return;$("hist").className="scroll";
+ $("hist").innerHTML="<table><tr><th>Time</th><th>Scenario</th><th>Aggregation</th><th>σ</th><th>Malicious</th><th>Results (accuracy / weakest hospital)</th></tr>"+h.slice().reverse().map(e=>`<tr><td>${e.t}</td><td>${e.scenario}</td><td>${e.agg}</td><td>${e.sigma}</td><td>${e.n_bad}</td><td style="text-align:left">${Object.entries(e.res).map(([a,r])=>`${N[a]} ${pct(r.acc)} / ${pct(r.worst)}`).join(" · ")}</td></tr>`).join("")+"</table>"}
+hist();
+$("pgo").onclick=()=>pat(false);$("prand").onclick=()=>pat(true);
+</script></body></html>

@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: fedtrust
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
